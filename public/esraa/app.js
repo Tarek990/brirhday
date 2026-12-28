@@ -72,17 +72,20 @@
 
   /* ------------------------------------------------------------------ *
    * 2) زر "Not Love" اللي بيهرب
+   *    نفس سلوك النسخة الأصلية بالظبط: كل مرة تقرّب منه أو تلمسه يهرب،
+   *    ومفيش أي حد أقصى لعدد المرات، ومفيش أي حاجة تانية بتحصل غير الهروب.
    * ------------------------------------------------------------------ */
   let dx = 0;
   let dy = 0;
-  let dodges = 0;
   let base = null;
 
   const setOffset = (x, y) => {
     dx = x;
     dy = y;
-    const shrink = dodges > 6 ? 0.9 : 1;
-    notBtn.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${shrink})`;
+    if (!notBtn) return;
+    // تقليل الحركة: نفس الهروب بس من غير أنيميشن
+    notBtn.style.transition = reduced() ? "none" : "";
+    notBtn.style.transform = `translate3d(${x}px, ${y}px, 0)`;
   };
 
   // مكان الزر الأصلي من غير أي transform — بنقيسه مرة ونعتمد عليه،
@@ -99,41 +102,47 @@
     base = { left: rect.left, top: rect.top, w: rect.width, h: rect.height };
   }
 
-  function dodge(pointerX, pointerY) {
-    if (reduced() || !base) return;
-    dodges += 1;
+  // الديسكتوب: قفزة عشوائية في دايرة حوالين مكانه الأصلي، 150–350 بكسل.
+  // الموبايل: 150–250 بكسل من مكانه الحالي، ومبيطلعش بره الشاشة.
+  function dodge() {
+    if (!notBtn) return;
+    if (!base) measureBase();
+    if (!base) return;
 
-    const pad = 14;
-    const halfW = base.w / 2;
-    const halfH = base.h / 2;
+    const angle = Math.random() * Math.PI * 2;
+
+    if (window.innerWidth > 767) {
+      const distance = 150 + Math.random() * 200;
+      setOffset(Math.cos(angle) * distance, Math.sin(angle) * distance);
+      return;
+    }
+
+    const pad = 12;
+    // عرض/طول الزرار من الـ layout نفسه، مش من القياس القديم
+    const halfW = (notBtn.offsetWidth || base.w) / 2;
+    const halfH = (notBtn.offsetHeight || base.h) / 2;
     const minX = pad + halfW;
     const maxX = Math.max(minX, window.innerWidth - pad - halfW);
     const minY = pad + halfH;
     const maxY = Math.max(minY, window.innerHeight - pad - halfH);
 
-    let bestX = minX;
-    let bestY = minY;
-    let bestScore = -1;
-    for (let i = 0; i < 10; i += 1) {
-      const cx = minX + Math.random() * (maxX - minX);
-      const cy = minY + Math.random() * (maxY - minY);
-      const distance = Math.hypot(cx - pointerX, cy - pointerY);
-      if (distance > bestScore) {
-        bestScore = distance;
-        bestX = cx;
-        bestY = cy;
-      }
+    const currentX = base.left + halfW + dx;
+    const currentY = base.top + halfH + dy;
+    const distance = 150 + Math.random() * 100;
+
+    // لو الزاوية وطّته في الركن، بنجرب زوايا تانية عشان يفضل يتحرك فعلاً
+    let targetX = currentX;
+    let targetY = currentY;
+    for (let i = 0; i < 8; i += 1) {
+      const a = i === 0 ? angle : Math.random() * Math.PI * 2;
+      const tx = Math.max(minX, Math.min(maxX, currentX + Math.cos(a) * distance));
+      const ty = Math.max(minY, Math.min(maxY, currentY + Math.sin(a) * distance));
+      targetX = tx;
+      targetY = ty;
+      if (Math.hypot(tx - currentX, ty - currentY) > 60) break;
     }
 
-    setOffset(bestX - (base.left + halfW), bestY - (base.top + halfH));
-    notBtn.classList.toggle("is-dodging", dodges > 2);
-  }
-
-  function teaseLove() {
-    choices.classList.remove("is-wrong");
-    void choices.offsetWidth;
-    choices.classList.add("is-wrong");
-    window.setTimeout(() => choices.classList.remove("is-wrong"), 700);
+    setOffset(dx + (targetX - currentX), dy + (targetY - currentY));
   }
 
   if (notBtn) {
@@ -141,29 +150,61 @@
     measureBase();
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(measureBase);
 
+    // ماوس: أول ما المؤشر يقرّب منه
     notBtn.addEventListener("pointerenter", (event) => {
-      if (event.pointerType === "touch" || dodges > 6) return;
-      dodge(event.clientX, event.clientY);
+      if (event.pointerType === "touch") return;
+      dodge();
     });
 
+    // لمس: cancel للـ touchstart بيمنع الـ click إنه يتولّد أصلاً،
+    // فمفيش أي فرصة إن اللمسة توصل لزرار الحب بعد ما الزرار يهرب
     notBtn.addEventListener(
-      "pointerdown",
+      "touchstart",
       (event) => {
-        if (event.pointerType === "touch" && dodges <= 6) {
-          event.preventDefault();
-          dodge(event.clientX, event.clientY);
-        }
+        event.preventDefault();
+        dodge();
       },
       { passive: false }
     );
 
-    notBtn.addEventListener("click", (event) => {
-      if (event.detail === 0 || dodges > 6) {
-        teaseLove();
-        return;
-      }
-      dodge(event.clientX, event.clientY);
+    // قلم أو أي حاجة مش لمس ومش هوفر
+    notBtn.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "touch") return;
+      dodge();
     });
+
+    // كيبورد: التركيز عليه يخليه يهرب زي الماوس
+    notBtn.addEventListener("focus", dodge);
+
+    // أي click عليه = هروب وبس. مفيش أي تصرف تاني، ولا مرة.
+    notBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      dodge();
+    });
+
+    // شبكة أمان: لو متصفح لسه ولّد click بعد الهروب ووقع على زرار الحب،
+    // بنبلعه — بشرط إن اللمسة نفسها بدأت على زرار Not Love
+    let gestureStart = null;
+    if (choices) {
+      const noteStart = (event) => {
+        gestureStart = event.target;
+      };
+      choices.addEventListener("pointerdown", noteStart, { passive: true, capture: true });
+      choices.addEventListener("touchstart", noteStart, { passive: true, capture: true });
+      choices.addEventListener(
+        "click",
+        (event) => {
+          const fromNot = gestureStart && notBtn.contains(gestureStart);
+          gestureStart = null;
+          if (!fromNot) return;
+          if (event.target === notBtn || notBtn.contains(event.target)) return;
+          event.preventDefault();
+          event.stopPropagation();
+        },
+        true
+      );
+    }
 
     window.addEventListener(
       "resize",
