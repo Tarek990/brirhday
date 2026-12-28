@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  async rewrites() {
-    return [{ source: '/', destination: '/esraa/index.html' }];
+  async redirects() {
+    return [{ source: '/', destination: '/esraa/index.html', permanent: false }];
   },
 };
 
